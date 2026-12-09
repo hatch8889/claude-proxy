@@ -24,6 +24,7 @@ type serveConfig struct {
 	APIKey         string
 	TokenFile      string
 	DefaultModel   string
+	ProxyFrom      string // alias model name advertised to callers; always resolves to DefaultModel
 	RequestTimeout time.Duration
 }
 
@@ -34,6 +35,7 @@ func loadServeConfig() serveConfig {
 		APIKey:       strings.TrimSpace(os.Getenv("PROXY_API_KEY")),
 		TokenFile:    envOr("TOKEN_FILE", "./data/anthropic-tokens.json"),
 		DefaultModel: envOr("DEFAULT_MODEL", "claude-opus-5"),
+		ProxyFrom:    strings.TrimSpace(os.Getenv("PROXY_FROM")),
 	}
 	if d, err := time.ParseDuration(envOr("REQUEST_TIMEOUT", "300s")); err == nil {
 		cfg.RequestTimeout = d
@@ -49,7 +51,18 @@ type server struct {
 	tokens       *bs.AnthropicTokenStore
 	apiKey       string
 	defaultModel string
+	proxyFrom    string
 	logger       *slog.Logger
+}
+
+// resolveModel maps the PROXY_FROM alias onto DEFAULT_MODEL. The alias lets
+// operators swap the upstream model in .env without touching every client's
+// configured model name.
+func (s *server) resolveModel(model string) string {
+	if s.proxyFrom != "" && strings.TrimSpace(model) == s.proxyFrom {
+		return s.defaultModel
+	}
+	return model
 }
 
 // Token refresh cadence. The OAuth access token lives ~8 h. Renewing 15 min
@@ -84,6 +97,7 @@ func runServe() {
 		tokens:       tokens,
 		apiKey:       cfg.APIKey,
 		defaultModel: cfg.DefaultModel,
+		proxyFrom:    cfg.ProxyFrom,
 		logger:       logger,
 	}
 	go srv.refreshTokens(context.Background())
@@ -109,6 +123,7 @@ func runServe() {
 	logger.Info("claude-proxy listening",
 		"addr", addr,
 		"default_model", cfg.DefaultModel,
+		"proxy_from", cfg.ProxyFrom,
 		"token_file", cfg.TokenFile,
 	)
 
@@ -268,14 +283,20 @@ func (s *server) models(w http.ResponseWriter, _ *http.Request) {
 	// passed straight through — a model missing from this list still works.
 	// Keep it current anyway: a stale list is how a new model stays invisible
 	// in every client dropdown long after it works fine.
-	models := []map[string]any{
+	var models []map[string]any
+	if s.proxyFrom != "" {
+		// First, so clients that pick the first entry land on the alias.
+		models = append(models, map[string]any{"id": s.proxyFrom, "object": "model", "created": 0, "owned_by": "claude-proxy"})
+	}
+	models = append(models, []map[string]any{
+		{"id": "claude-opus-5-5", "object": "model", "created": 0, "owned_by": "anthropic"},
 		{"id": "claude-opus-5", "object": "model", "created": 0, "owned_by": "anthropic"},
 		{"id": "claude-opus-4-8", "object": "model", "created": 0, "owned_by": "anthropic"},
 		{"id": "claude-opus-4-7", "object": "model", "created": 0, "owned_by": "anthropic"},
 		{"id": "claude-sonnet-5", "object": "model", "created": 0, "owned_by": "anthropic"},
 		{"id": "claude-sonnet-4-6", "object": "model", "created": 0, "owned_by": "anthropic"},
 		{"id": "claude-haiku-4-5", "object": "model", "created": 0, "owned_by": "anthropic"},
-	}
+	}...)
 	writeJSON(w, http.StatusOK, map[string]any{
 		"object": "list",
 		"data":   models,
@@ -300,6 +321,7 @@ func (s *server) chatCompletions(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Model = s.resolveModel(req.Model)
 	bsReq, err := openaiToBlueship(req, s.defaultModel)
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())

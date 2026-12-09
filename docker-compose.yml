@@ -12,6 +12,7 @@ services:
     environment:
       PROXY_API_KEY: ${PROXY_API_KEY:?set PROXY_API_KEY in .env}
       DEFAULT_MODEL: ${DEFAULT_MODEL:-claude-opus-5}
+      PROXY_FROM: ${PROXY_FROM:-}
       REQUEST_TIMEOUT: ${REQUEST_TIMEOUT:-300s}
       TOKEN_FILE: /data/anthropic-tokens.json
     volumes:

@@ -252,7 +252,8 @@ Actions only if deploys start being frequent enough to matter.
 |---|---|---|
 | `PROXY_API_KEY` | — required — | Bearer token clients must send |
 | `TOKEN_FILE` | `./data/anthropic-tokens.json` | path to OAuth tokens |
-| `DEFAULT_MODEL` | `claude-opus-5` | used when client omits `model` |
+| `DEFAULT_MODEL` | `claude-opus-5` | used when client omits `model`, or sends the `PROXY_FROM` alias |
+| `PROXY_FROM` | — unset — | alias model name listed first in `/v1/models`; requests for it go to `DEFAULT_MODEL` |
 | `REQUEST_TIMEOUT` | `300s` | upstream timeout for non-streaming |
 | `PORT` | `8080` | listen port |
 | `BIND` | `0.0.0.0` | listen interface |

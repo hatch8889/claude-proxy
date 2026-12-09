@@ -163,6 +163,7 @@ func (s *server) responses(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 
+	req.Model = s.resolveModel(req.Model)
 	bsReq, jsonMode, err := responsesToBlueship(req, s.defaultModel)
 	if err != nil {
 		writeOpenAIError(w, http.StatusBadRequest, "invalid_request_error", err.Error())
